@@ -9,6 +9,7 @@
         name: "*"
         state: latest
         update_cache: true
+        nobest: true
       register: dnf_result
 
     - name: Check if a full system reboot is required
