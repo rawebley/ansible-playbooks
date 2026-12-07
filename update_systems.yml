@@ -30,4 +30,4 @@
           patch_summary:
             updated: "{{ 'Yes' if dnf_result.changed else 'No' }}"
             reboot_needed: "{{ 'YES - REBOOT REQUIRED' if reboot_required.rc == 1 else 'No' }}"
-            services: "{{ services_restart.stdout_lines | join(', ') if services_
+            services: "{{ services_restart.stdout_lines | join(', ') if services_restart.stdout_lines else 'None' }}"
