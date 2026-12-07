@@ -9,21 +9,25 @@
         name: "*"
         state: latest
         update_cache: true
+      register: dnf_result
 
     - name: Check if a full system reboot is required
-      ansible.builtin.command: dnf needs-restarting -r
+      ansible.builtin.command: dnf needs-restarting -q -r
       register: reboot_required
       failed_when: false
       changed_when: false
 
     - name: Check which systemd services need restarting
-      ansible.builtin.command: dnf needs-restarting -s
+      ansible.builtin.command: dnf needs-restarting -q -s
       register: services_restart
       failed_when: false
       changed_when: false
 
-    - name: Report reboot and service restart status
-      ansible.builtin.debug:
-        msg:
-          - "Reboot required: {{ 'YES' if reboot_required.rc == 1 else 'No' }}"
-          - "Services needing restart: {{ services_restart.stdout_lines if services_restart.stdout_lines else ['None'] }}"
+    - name: Save host summary for email notification
+      ansible.builtin.set_stats:
+        per_host: true
+        data:
+          patch_summary:
+            updated: "{{ 'Yes' if dnf_result.changed else 'No' }}"
+            reboot_needed: "{{ 'YES - REBOOT REQUIRED' if reboot_required.rc == 1 else 'No' }}"
+            services: "{{ services_restart.stdout_lines | join(', ') if services_
