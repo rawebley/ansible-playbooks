@@ -1,0 +1,29 @@
+---
+- name: Update all RHEL / Linux packages
+  hosts: all
+  become: true
+
+  tasks:
+    - name: Run dnf update on all packages
+      ansible.builtin.dnf:
+        name: "*"
+        state: latest
+        update_cache: true
+
+    - name: Check if a full system reboot is required
+      ansible.builtin.command: dnf needs-restarting -r
+      register: reboot_required
+      failed_when: false
+      changed_when: false
+
+    - name: Check which systemd services need restarting
+      ansible.builtin.command: dnf needs-restarting -s
+      register: services_restart
+      failed_when: false
+      changed_when: false
+
+    - name: Report reboot and service restart status
+      ansible.builtin.debug:
+        msg:
+          - "Reboot required: {{ 'YES' if reboot_required.rc == 1 else 'No' }}"
+          - "Services needing restart: {{ services_restart.stdout_lines if services_restart.stdout_lines else ['None'] }}"
