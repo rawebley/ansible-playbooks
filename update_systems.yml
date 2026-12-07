@@ -23,8 +23,16 @@
       failed_when: false
       changed_when: false
 
-    - name: Save host summary for email notification
+    - name: Build per-host summary fact
+      ansible.builtin.set_fact:
+        host_summary:
+          updated: "{{ 'Yes' if dnf_result.changed else 'No' }}"
+          reboot_needed: "{{ 'YES - REBOOT REQUIRED' if reboot_required.rc == 1 else 'No' }}"
+          services: "{{ services_restart.stdout_lines | join(', ') if services_restart.stdout_lines else 'None' }}"
+
+    - name: Save combined report into job artifacts for email notification
       ansible.builtin.set_stats:
         per_host: false
         data:
           patch_report: "{{ dict(ansible_play_hosts_all | zip(ansible_play_hosts_all | map('extract', hostvars, 'host_summary'))) }}"
+      run_once: true
