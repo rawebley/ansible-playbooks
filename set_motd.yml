@@ -15,11 +15,15 @@
            Managed by Ansible Automation Platform
           ==================================================
 
-    - name: Read back /etc/motd to confirm
-      ansible.builtin.command: cat /etc/motd
-      register: motd_output
-      changed_when: false
+    - name: Prevent sshd from printing /etc/motd a duplicate time before Last login
+      ansible.builtin.lineinfile:
+        path: /etc/ssh/sshd_config
+        regexp: '^#?PrintMotd'
+        line: 'PrintMotd no'
+      notify: Reload sshd
 
-    - name: Display the banner in the AAP job log
-      ansible.builtin.debug:
-        msg: "{{ motd_output.stdout_lines }}"
+  handlers:
+    - name: Reload sshd
+      ansible.builtin.service:
+        name: sshd
+        state: reloaded
