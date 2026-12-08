@@ -1,7 +1,19 @@
 ---
-- name: Update all RHEL / Linux packages
+- name: Update all RHEL / Linux packages and restart safe services
   hosts: all
   become: true
+  serial: 1
+
+  vars:
+    # Never auto-restart core system/SSH units (leave these for a planned reboot)
+    excluded_services:
+      - sshd.service
+      - systemd-journald.service
+      - systemd-logind.service
+      - systemd-udevd.service
+      - dbus-broker.service
+      - dbus.service
+      - polkit.service
 
   tasks:
     - name: Run dnf update on all packages
@@ -20,16 +32,29 @@
 
     - name: Check which systemd services need restarting
       ansible.builtin.command: dnf needs-restarting -q -s
-      register: services_restart
+      register: services_check
       failed_when: false
       changed_when: false
+
+    - name: Filter out excluded core system services
+      ansible.builtin.set_fact:
+        services_to_restart: "{{ services_check.stdout_lines | default([]) | difference(excluded_services) }}"
+        skipped_services: "{{ services_check.stdout_lines | default([]) | intersect(excluded_services) }}"
+
+    - name: Automatically restart safe flagged services
+      ansible.builtin.systemd:
+        name: "{{ item }}"
+        state: restarted
+      loop: "{{ services_to_restart }}"
+      when: services_to_restart | length > 0
 
     - name: Build per-host summary fact
       ansible.builtin.set_fact:
         host_summary:
           updated: "{{ 'Yes' if dnf_result.changed else 'No' }}"
           reboot_needed: "{{ 'YES - REBOOT REQUIRED' if reboot_required.rc == 1 else 'No' }}"
-          services: "{{ services_restart.stdout_lines | join(', ') if services_restart.stdout_lines else 'None' }}"
+          restarted_services: "{{ services_to_restart | join(', ') if services_to_restart | length > 0 else 'None' }}"
+          skipped_services: "{{ skipped_services | join(', ') if skipped_services | length > 0 else 'None' }}"
 
     - name: Save combined report into job artifacts for email notification
       ansible.builtin.set_stats:
