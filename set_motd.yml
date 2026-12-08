@@ -15,15 +15,7 @@
            Managed by Ansible Automation Platform
           ==================================================
 
-    - name: Prevent sshd from printing /etc/motd a duplicate time before Last login
-      ansible.builtin.lineinfile:
-        path: /etc/ssh/sshd_config
-        regexp: '^#?PrintMotd'
-        line: 'PrintMotd no'
-      notify: Reload sshd
-
-  handlers:
-    - name: Reload sshd
-      ansible.builtin.service:
-        name: sshd
-        state: reloaded
+    - name: Remove duplicate /etc/profile.d/motd.sh script if present
+      ansible.builtin.file:
+        path: /etc/profile.d/motd.sh
+        state: absent
