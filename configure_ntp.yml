@@ -1,0 +1,29 @@
+---
+- name: Configure NTP clients to sync with internal NTP server
+  hosts: ntp_clients
+  become: true
+
+  vars:
+    timesync_ntp_servers:
+      - hostname: "{{ internal_ntp_server }}"
+        iburst: true
+      - hostname: "{{ fallback_ntp_pool }}"
+        iburst: true
+
+  roles:
+    - redhat.rhel_system_roles.timesync
+
+- name: Configure internal NTP server
+  hosts: ntp_servers
+  become: true
+
+  vars:
+    timesync_ntp_servers:
+      - hostname: "{{ fallback_ntp_pool }}"
+        iburst: true
+        pool: true
+    timesync_chrony_custom_settings:
+      - "allow {{ allowed_ntp_subnet }}"
+
+  roles:
+    - redhat.rhel_system_roles.timesync
