@@ -1,0 +1,25 @@
+---
+- name: Set a standard login banner across all production servers
+  hosts: all
+  become: true
+
+  tasks:
+    - name: Write server info banner to /etc/motd
+      ansible.builtin.copy:
+        dest: /etc/motd
+        mode: "0644"
+        content: |
+          ==================================================
+           Host: {{ ansible_hostname }} ({{ ansible_default_ipv4.address }})
+           OS:   {{ ansible_distribution }} {{ ansible_distribution_version }}
+           Managed by Ansible Automation Platform
+          ==================================================
+
+    - name: Read back /etc/motd to confirm
+      ansible.builtin.command: cat /etc/motd
+      register: motd_output
+      changed_when: false
+
+    - name: Display the banner in the AAP job log
+      ansible.builtin.debug:
+        msg: "{{ motd_output.stdout_lines }}"
