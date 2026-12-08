@@ -6,7 +6,10 @@
 
   vars:
     excluded_services:
+      - auditd.service
       - sshd.service
+      - NetworkManager.service
+      - gdm.service
       - systemd-journald.service
       - systemd-logind.service
       - systemd-udevd.service
@@ -35,10 +38,15 @@
       failed_when: false
       changed_when: false
 
-    - name: Filter out excluded core system services
+    - name: Filter out excluded core system and user session services
       ansible.builtin.set_fact:
-        services_to_restart: "{{ services_check.stdout_lines | default([]) | difference(excluded_services) }}"
-        skipped_services: "{{ services_check.stdout_lines | default([]) | intersect(excluded_services) }}"
+        non_user_services: "{{ services_check.stdout_lines | default([]) | reject('match', '^user@') | list }}"
+        user_services: "{{ services_check.stdout_lines | default([]) | select('match', '^user@') | list }}"
+
+    - name: Separate safe restartable services from manual/reboot-only services
+      ansible.builtin.set_fact:
+        services_to_restart: "{{ non_user_services | difference(excluded_services) }}"
+        skipped_services: "{{ (non_user_services | intersect(excluded_services)) + user_services }}"
 
     - name: Automatically restart safe flagged services
       ansible.builtin.systemd:
@@ -46,6 +54,7 @@
         state: restarted
       loop: "{{ services_to_restart }}"
       when: services_to_restart | length > 0
+      ignore_errors: true
 
     - name: Build per-host summary fact
       ansible.builtin.set_fact:
