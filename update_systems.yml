@@ -5,7 +5,6 @@
   serial: 1
 
   vars:
-    # Never auto-restart core system/SSH units (leave these for a planned reboot)
     excluded_services:
       - sshd.service
       - systemd-journald.service
@@ -56,6 +55,11 @@
           restarted_services: "{{ services_to_restart | join(', ') if services_to_restart | length > 0 else 'None' }}"
           skipped_services: "{{ skipped_services | join(', ') if skipped_services | length > 0 else 'None' }}"
 
+- name: Aggregate patching report across all hosts
+  hosts: all
+  gather_facts: false
+
+  tasks:
     - name: Save combined report into job artifacts for email notification
       ansible.builtin.set_stats:
         per_host: false
