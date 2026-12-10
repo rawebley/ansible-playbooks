@@ -26,6 +26,16 @@
         nobest: true
       register: dnf_result
 
+    - name: Extract list of installed/updated packages
+      ansible.builtin.set_fact:
+        installed_packages: >-
+          {{
+            dnf_result.results | default([])
+            | select('match', '^Installed: ')
+            | map('regex_replace', '^Installed: ', '')
+            | list
+          }}
+
     - name: Check if a full system reboot is required
       ansible.builtin.command: dnf needs-restarting -q -r
       register: reboot_required
@@ -59,7 +69,8 @@
     - name: Build per-host summary fact
       ansible.builtin.set_fact:
         host_summary:
-          updated: "{{ 'Yes' if dnf_result.changed else 'No' }}"
+          updated: "{{ 'Yes (' ~ (installed_packages | length) ~ ')' if installed_packages | length > 0 else 'No' }}"
+          packages: "{{ installed_packages | join(', ') if installed_packages | length > 0 else 'None' }}"
           reboot_needed: "{{ 'YES - REBOOT REQUIRED' if reboot_required.rc == 1 else 'No' }}"
           restarted_services: "{{ services_to_restart | join(', ') if services_to_restart | length > 0 else 'None' }}"
           skipped_services: "{{ skipped_services | join(', ') if skipped_services | length > 0 else 'None' }}"
