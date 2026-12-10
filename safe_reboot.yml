@@ -1,0 +1,49 @@
+---
+- name: Safely reboot servers only when no critical lock files are active
+  hosts: all
+  become: true
+  serial: 1
+
+  vars:
+    critical_locks:
+      - name: Clamd Scan
+        path: /var/log/clam/clamd_lock
+      - name: Clamds Alert
+        path: /var/log/clam/scand_lock
+      - name: DNS Update
+        path: /var/log/freedns/dns_lock
+      - name: Fresh Clam
+        path: /var/log/clam/fresh_lock
+      - name: RootKit Hunter
+        path: /var/log/rkhunter/rkh_lock
+      - name: Backup
+        path: /var/log/bkup/bkup_lock
+      - name: SquidGuard Blacklist Update
+        path: /var/log/black_log/black_upd_lock
+
+  tasks:
+    - name: Check if any critical lock files exist
+      ansible.builtin.stat:
+        path: "{{ item.path }}"
+      loop: "{{ critical_locks }}"
+      register: lock_results
+
+    - name: Collect any active lock files on this host
+      ansible.builtin.set_fact:
+        active_locks: >-
+          {{
+            lock_results.results
+            | selectattr('stat.exists', 'equalto', true)
+            | map(attribute='item.name')
+            | list
+          }}
+
+    - name: Abort reboot on this host if a critical job is currently running
+      ansible.builtin.fail:
+        msg: "ABORTED REBOOT on {{ inventory_hostname }} - Active locks found: {{ active_locks | join(', ') }}"
+      when: active_locks | length > 0
+
+    - name: Reboot host safely and wait for SSH to return
+      ansible.builtin.reboot:
+        msg: "Reboot initiated by AAP after verifying all lock files are clear"
+        reboot_timeout: 300
