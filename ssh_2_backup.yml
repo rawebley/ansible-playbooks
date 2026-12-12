@@ -40,10 +40,12 @@
               Port {{ backup_ssh_port }}
               User root
 
-    - name: Ensure backup server host fingerprints are trusted in /root/.ssh/known_hosts
+    - name: Refresh backup server host fingerprints in /root/.ssh/known_hosts
       ansible.builtin.shell: |
         for h in {{ backup_server_aliases }}; do
-          ssh-keygen -F "[$h]:{{ backup_ssh_port }}" >/dev/null 2>&1 || ssh-keyscan -p {{ backup_ssh_port }} "$h" 2>/dev/null >> /root/.ssh/known_hosts
+          ssh-keygen -R "[$h]:{{ backup_ssh_port }}" >/dev/null 2>&1 || true
+          ssh-keygen -R "$h" >/dev/null 2>&1 || true
+          ssh-keyscan -p {{ backup_ssh_port }} "$h" 2>/dev/null >> /root/.ssh/known_hosts
         done
       changed_when: false
 
@@ -58,6 +60,12 @@
   hosts: backup_servers
   become: true
 
+  vars:
+    client_fqdns: "{{ groups['backup_clients'] }}"
+    client_shortnames: "{{ groups['backup_clients'] | map('regex_replace', '\\..*$', '') | list }}"
+    client_ips: "{{ groups['backup_clients'] | map('extract', hostvars, ['ansible_default_ipv4', 'address']) | select('defined') | list }}"
+    all_client_targets: "{{ (client_fqdns + client_shortnames + client_ips) | unique }}"
+
   tasks:
     - name: Configure /root/.ssh/config so backup clients default to custom SSH port
       ansible.builtin.blockinfile:
@@ -68,14 +76,16 @@
         mode: "0600"
         marker: "# {mark} ANSIBLE MANAGED BACKUP CLIENTS SSH CONFIG"
         block: |
-          Host {{ groups['backup_clients'] | join(' ') }} {{ groups['backup_clients'] | map('regex_replace', '\\..*$', '') | join(' ') }}
+          Host {{ all_client_targets | join(' ') }}
               Port {{ backup_ssh_port }}
               User root
 
-    - name: Ensure backup client host fingerprints are trusted in /root/.ssh/known_hosts
+    - name: Refresh backup client host fingerprints in /root/.ssh/known_hosts
       ansible.builtin.shell: |
-        for h in {{ groups['backup_clients'] | join(' ') }} {{ groups['backup_clients'] | map('regex_replace', '\\..*$', '') | join(' ') }}; do
-          ssh-keygen -F "[$h]:{{ backup_ssh_port }}" >/dev/null 2>&1 || ssh-keyscan -p {{ backup_ssh_port }} "$h" 2>/dev/null >> /root/.ssh/known_hosts
+        for h in {{ all_client_targets | join(' ') }}; do
+          ssh-keygen -R "[$h]:{{ backup_ssh_port }}" >/dev/null 2>&1 || true
+          ssh-keygen -R "$h" >/dev/null 2>&1 || true
+          ssh-keyscan -p {{ backup_ssh_port }} "$h" 2>/dev/null >> /root/.ssh/known_hosts
         done
       changed_when: false
 
