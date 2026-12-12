@@ -1,6 +1,6 @@
 ---
-- name: Generate SSH key and configure SSH client for backup server
-  hosts: backup_clients
+- name: Ensure SSH keys exist on both backup clients and backup servers
+  hosts: backup_clients:backup_servers
   become: true
 
   tasks:
@@ -20,8 +20,13 @@
     - name: Read root public SSH key
       ansible.builtin.slurp:
         src: /root/.ssh/id_ed25519.pub
-      register: client_ssh_key_raw
+      register: host_ssh_key_raw
 
+- name: Configure backup clients to connect passwordless to backup servers
+  hosts: backup_clients
+  become: true
+
+  tasks:
     - name: Configure /root/.ssh/config so backup server defaults to custom SSH port
       ansible.builtin.blockinfile:
         path: /root/.ssh/config
@@ -42,14 +47,41 @@
         done
       changed_when: false
 
-- name: Authorize backup client public keys on backup server
+    - name: Authorize backup server public keys on backup clients
+      ansible.posix.authorized_key:
+        user: root
+        state: present
+        key: "{{ hostvars[item]['host_ssh_key_raw']['content'] | b64decode | trim }}"
+      loop: "{{ groups['backup_servers'] }}"
+
+- name: Configure backup servers to connect passwordless to backup clients
   hosts: backup_servers
   become: true
 
   tasks:
-    - name: Add each backup client's root public key to authorized_keys
+    - name: Configure /root/.ssh/config so backup clients default to custom SSH port
+      ansible.builtin.blockinfile:
+        path: /root/.ssh/config
+        create: true
+        owner: root
+        group: root
+        mode: "0600"
+        marker: "# {mark} ANSIBLE MANAGED BACKUP CLIENTS SSH CONFIG"
+        block: |
+          Host {{ groups['backup_clients'] | join(' ') }} {{ groups['backup_clients'] | map('regex_replace', '\\..*$', '') | join(' ') }}
+              Port {{ backup_ssh_port }}
+              User root
+
+    - name: Ensure backup client host fingerprints are trusted in /root/.ssh/known_hosts
+      ansible.builtin.shell: |
+        for h in {{ groups['backup_clients'] | join(' ') }} {{ groups['backup_clients'] | map('regex_replace', '\\..*$', '') | join(' ') }}; do
+          ssh-keygen -F "[$h]:{{ backup_ssh_port }}" >/dev/null 2>&1 || ssh-keyscan -p {{ backup_ssh_port }} "$h" 2>/dev/null >> /root/.ssh/known_hosts
+        done
+      changed_when: false
+
+    - name: Authorize backup client public keys on backup servers
       ansible.posix.authorized_key:
         user: root
         state: present
-        key: "{{ hostvars[item]['client_ssh_key_raw']['content'] | b64decode | trim }}"
+        key: "{{ hostvars[item]['host_ssh_key_raw']['content'] | b64decode | trim }}"
       loop: "{{ groups['backup_clients'] }}"
