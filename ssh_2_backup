@@ -1,0 +1,54 @@
+---
+- name: Generate SSH key and configure SSH client for backup server
+  hosts: backup_clients
+  become: true
+
+  tasks:
+    - name: Ensure /root/.ssh directory exists with secure permissions
+      ansible.builtin.file:
+        path: /root/.ssh
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Generate ed25519 SSH key pair for root if not present
+      community.crypto.openssh_keypair:
+        path: /root/.ssh/id_ed25519
+        type: ed25519
+        owner: root
+        group: root
+        mode: "0600"
+      register: client_ssh_key
+
+    - name: Configure /root/.ssh/config so backup server defaults to custom SSH port
+      ansible.builtin.blockinfile:
+        path: /root/.ssh/config
+        create: true
+        owner: root
+        group: root
+        mode: "0600"
+        marker: "# {mark} ANSIBLE MANAGED BACKUP SERVER SSH CONFIG"
+        block: |
+          Host {{ backup_server_aliases }}
+              Port {{ backup_ssh_port }}
+              User root
+
+    - name: Ensure backup server host fingerprints are trusted in /root/.ssh/known_hosts
+      ansible.builtin.shell: |
+        for h in {{ backup_server_aliases }}; do
+          ssh-keygen -F "[$h]:{{ backup_ssh_port }}" >/dev/null 2>&1 || ssh-keyscan -p {{ backup_ssh_port }} "$h" 2>/dev/null >> /root/.ssh/known_hosts
+        done
+      changed_when: false
+
+- name: Authorize backup client public keys on backup server
+  hosts: backup_servers
+  become: true
+
+  tasks:
+    - name: Add each backup client's root public key to authorized_keys
+      ansible.posix.authorized_key:
+        user: root
+        state: present
+        key: "{{ hostvars[item]['client_ssh_key']['public_key'] }}"
+      loop: "{{ groups['backup_clients'] }}"
