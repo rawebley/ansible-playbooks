@@ -39,6 +39,7 @@
           Host {{ backup_server_aliases }}
               Port {{ backup_ssh_port }}
               User root
+              IdentityFile /root/.ssh/id_ed25519
 
     - name: Refresh backup server host fingerprints in /root/.ssh/known_hosts
       ansible.builtin.shell: |
@@ -79,6 +80,7 @@
           Host {{ all_client_targets | join(' ') }}
               Port {{ backup_ssh_port }}
               User root
+              IdentityFile /root/.ssh/id_ed25519
 
     - name: Refresh backup client host fingerprints in /root/.ssh/known_hosts
       ansible.builtin.shell: |
