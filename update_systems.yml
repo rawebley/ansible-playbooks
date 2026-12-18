@@ -116,9 +116,15 @@
           - Reboot Required: {{ summary.reboot_needed }}
           - Services Restarted: {{ summary.restarted_services }}
           - Manual/Skipped: {{ summary.skipped_services }}
+
           {% endfor %}""")
 
           with smtplib.SMTP('mail-web.richardwebley.co.uk', 25) as server:
               server.send_message(msg)
       delegate_to: localhost
       run_once: true
+      when: >
+        (combined_patch_report.values() | selectattr('updated', '!=', 'No') | list | length > 0) or
+        (combined_patch_report.values() | selectattr('reboot_needed', '!=', 'No') | list | length > 0) or
+        (combined_patch_report.values() | selectattr('restarted_services', '!=', 'None') | list | length > 0) or
+        (combined_patch_report.values() | selectattr('skipped_services', '!=', 'None') | list | length > 0)
