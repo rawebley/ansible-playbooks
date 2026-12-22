@@ -36,6 +36,34 @@
             | list
           }}
 
+    - name: Check if any updates were skipped or held back after dnf update
+      ansible.builtin.command: dnf check-update -q
+      register: remaining_updates
+      failed_when: false
+      changed_when: false
+
+    - name: Parse held-back or skipped packages
+      ansible.builtin.set_fact:
+        skipped_packages: >-
+          {{
+            remaining_updates.stdout_lines | default([])
+            | reject('equalto', '')
+            | reject('match', '^(Last metadata|Obsoleting|Security:)')
+            | map('regex_replace', '\s+', ' ')
+            | list
+          }}
+
+    - name: Build remediation recommendation if updates were held back
+      ansible.builtin.set_fact:
+        update_advice: >-
+          {%- if remaining_updates.rc == 1 -%}
+            ERROR: dnf check-update failed ({{ remaining_updates.stderr | default('check repo/subscription connectivity') }}). Run 'dnf clean all && dnf makecache' on this host.
+          {%- elif skipped_packages | length > 0 -%}
+            ACTION NEEDED: {{ skipped_packages | length }} update(s) held back by nobest/dependency conflict. Inspect with 'dnf update --best' (or '--allowerasing' if safe), or lock conflicting third-party packages via 'dnf config-manager --save --setopt=<repo>.exclude=<pkg>*'.
+          {%- else -%}
+            None - All available updates installed cleanly.
+          {%- endif -%}
+
     - name: Check if a full system reboot is required
       ansible.builtin.command: dnf needs-restarting -q -r
       register: reboot_required
@@ -71,6 +99,8 @@
         host_summary:
           updated: "{{ 'Yes (' ~ (installed_packages | length) ~ ')' if installed_packages | length > 0 else 'No' }}"
           packages: "{{ installed_packages | join(', ') if installed_packages | length > 0 else 'None' }}"
+          held_back: "{{ skipped_packages | join(', ') if skipped_packages | length > 0 else 'None' }}"
+          advice: "{{ update_advice | trim }}"
           reboot_needed: "{{ 'YES - REBOOT REQUIRED' if reboot_required.rc == 1 else 'No' }}"
           restarted_services: "{{ services_to_restart | join(', ') if services_to_restart | length > 0 else 'None' }}"
           skipped_services: "{{ skipped_services | join(', ') if skipped_services | length > 0 else 'None' }}"
@@ -80,51 +110,9 @@
   gather_facts: false
 
   tasks:
-    - name: Build combined patching report dictionary
-      ansible.builtin.set_fact:
-        combined_patch_report: "{{ dict(ansible_play_hosts_all | zip(ansible_play_hosts_all | map('extract', hostvars, 'host_summary'))) }}"
-      run_once: true
-
-    - name: Save combined report into job artifacts
+    - name: Save combined report into job artifacts for email notification
       ansible.builtin.set_stats:
         per_host: false
         data:
-          patch_report: "{{ combined_patch_report }}"
+          patch_report: "{{ dict(ansible_play_hosts_all | zip(ansible_play_hosts_all | map('extract', hostvars, 'host_summary'))) }}"
       run_once: true
-
-    - name: Send formatted patching report via email
-      ansible.builtin.command:
-        cmd: python3 -
-        stdin: |
-          import smtplib
-          from email.message import EmailMessage
-
-          msg = EmailMessage()
-          msg['Subject'] = "Patching Report: {{ awx_job_template_name | default('Home Network Patching') }} (#{{ awx_job_id | default('Manual') }})"
-          msg['From'] = "management@richardwebley.co.uk"
-          msg['To'] = "contact@richardwebley.co.uk"
-          msg.set_content("""Job: {{ awx_job_template_name | default('Home Network Patching') }} (#{{ awx_job_id | default('Manual') }})
-          Status: COMPLETED
-
-          ==================================================
-          HOST PATCHING & SERVICE RESTART SUMMARY
-          ==================================================
-          {% for host, summary in combined_patch_report.items() %}
-          Host: {{ host }}
-          - Packages Updated: {{ summary.updated }}
-          - Updates Installed: {{ summary.packages }}
-          - Reboot Required: {{ summary.reboot_needed }}
-          - Services Restarted: {{ summary.restarted_services }}
-          - Manual/Skipped: {{ summary.skipped_services }}
-
-          {% endfor %}""")
-
-          with smtplib.SMTP('mail-web.richardwebley.co.uk', 25) as server:
-              server.send_message(msg)
-      delegate_to: localhost
-      run_once: true
-      when: >
-        (combined_patch_report.values() | selectattr('updated', '!=', 'No') | list | length > 0) or
-        (combined_patch_report.values() | selectattr('reboot_needed', '!=', 'No') | list | length > 0) or
-        (combined_patch_report.values() | selectattr('restarted_services', '!=', 'None') | list | length > 0) or
-        (combined_patch_report.values() | selectattr('skipped_services', '!=', 'None') | list | length > 0)
