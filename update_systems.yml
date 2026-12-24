@@ -131,7 +131,7 @@
 
           msg = EmailMessage()
           msg['Subject'] = "Patching Report: {{ awx_job_template_name | default('Home Network Patching') }} (#{{ awx_job_id | default('Manual') }})"
-          msg['From'] = "management@{{ mail_origin_domain }}"
+          msg['From'] = "{{ inventory_hostname.split('.')[0] }}@{{ mail_origin_domain }}"
           msg['To'] = "{{ alert_recipient }}"
           msg.set_content("""Job: {{ awx_job_template_name | default('Home Network Patching') }} (#{{ awx_job_id | default('Manual') }})
           Status: COMPLETED
@@ -151,7 +151,7 @@
 
           {% endfor %}""")
 
-          with smtplib.SMTP('{{ smtp_relay_host }}', 25) as server:
+          with smtplib.SMTP("{{ mail_relay_host | replace('[', '') | replace(']', '') }}", 25) as server:
               server.send_message(msg)
       delegate_to: localhost
       run_once: true
