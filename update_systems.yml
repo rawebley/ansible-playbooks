@@ -131,7 +131,7 @@
 
           msg = EmailMessage()
           msg['Subject'] = "Patching Report: {{ awx_job_template_name | default('Home Network Patching') }} (#{{ awx_job_id | default('Manual') }})"
-          msg['From'] = "{{ inventory_hostname.split('.')[0] }}@{{ mail_origin_domain }}"
+          msg['From'] = "{{ alert_sender }}"
           msg['To'] = "{{ alert_recipient }}"
           msg.set_content("""Job: {{ awx_job_template_name | default('Home Network Patching') }} (#{{ awx_job_id | default('Manual') }})
           Status: COMPLETED
